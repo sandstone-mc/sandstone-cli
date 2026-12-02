@@ -1,6 +1,6 @@
 {
   "name": "sandstone-cli",
-  "version": "2.7.0-alpha.0",
+  "version": "2.7.0-alpha.1",
   "description": "The CLI for Sandstone - the minecraft pack creation library.",
   "type": "module",
   "exports": {
@@ -15,8 +15,8 @@
     }
   },
   "bin": {
-    "sand": "./lib/index.js",
-    "create-sandstone": "./lib/create.js"
+    "sand": "lib/index.js",
+    "create-sandstone": "lib/create.js"
   },
   "scripts": {
     "bundle": "bun scripts/version.ts && bun build src/index.ts --outdir=lib --sourcemap=external --target=bun --external=@parcel/watcher --external=figlet --external=@inquirer/prompts && bun build src/create.ts --outdir=lib --sourcemap=external --target=bun --external=@parcel/watcher --external=figlet --external=@inquirer/prompts && bun build src/build-worker.ts --outdir=lib --sourcemap=external --target=bun",

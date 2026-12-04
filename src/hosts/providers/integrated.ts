@@ -24,8 +24,11 @@ import { ensureAllowedSymlinksEntry } from '../../commands/build/export.js'
 
 import type { ModrinthVersion } from '../modrinth.js'
 import type { DaemonLogger, HostCapabilities, HostLogLine, HostLogHandler, LogSubscription, IntegratedHostConfig, IntegratedHostModsConfig } from '../types.js'
+import type { SandstoneConnect } from 'sandstone'
 
 type ModSource = 'modrinth' | 'url'
+
+type OptionalDefaultMods = SandstoneConnect['OptionalDefaultMods']
 
 interface InstalledModInfo {
   source: ModSource
@@ -47,6 +50,18 @@ interface SandstoneManifest {
 }
 
 const UnwhitelistedAttempt = new RegExp(`${MINECRAFT_LOG_PREFIX}${String.raw`(\w+) \(/([\w\.]+):`}`)
+
+const OPTIONAL_DEFAULT_MODS: OptionalDefaultMods[] = [
+  'packtest',
+  'commandcrafter',
+  'worldgen-devtools',
+  'quick-pack',
+  'lithium',
+  'krypton',
+  'ferrite-core',
+  'lazy-dfu',
+  'scalablelux',
+]
 
 export class IntegratedHost extends HostProvider {
   readonly type = 'integrated' as const
@@ -156,6 +171,7 @@ export class IntegratedHost extends HostProvider {
       await this.installMods(mcVersion)
     }
     await this.ensureModsTracked(mcVersion)
+    await this.pruneDisabledMods(mcVersion)
     await this.checkModUpdates(mcVersion)
 
     if (noManifest) {
@@ -613,8 +629,6 @@ export class IntegratedHost extends HostProvider {
     this.rcon = null
   }
 
-  // ---------------------------------------------------------------------
-
   private requireConnected(label: string): void {
     if (!this.connected) throw new NotConnectedError(label)
   }
@@ -639,6 +653,88 @@ export class IntegratedHost extends HostProvider {
   private async sha512OfFile(absPath: string): Promise<string> {
     const bytes = await fs.readBytes(absPath)
     return createHash('sha512').update(bytes).digest('hex')
+  }
+
+  // TODO: This is cursed and needs a more manifest dependent implementation, ideally it wouldn't exist at all
+  private async pruneDisabledMods(mcVersion: string): Promise<void> {
+    const cfg = this.config.mods ?? {}
+    const disabled = OPTIONAL_DEFAULT_MODS.filter((key) => cfg[key] === false)
+    if (disabled.length === 0) return
+
+    // Resolve the Modrinth project of every disabled mod.
+    const disabledProjectIds = new Set<string>()
+    for (const slug of disabled) {
+      const version = await findModVersion(slug, mcVersion).catch(() => null)
+        ?? await findModVersion(slug).catch(() => null)
+      if (version) {
+        disabledProjectIds.add(version.project_id)
+      } else {
+        this.logger.error(`[integrated] could not resolve the Modrinth project for disabled mod '${slug}' — any copy of it in mods/ is left alone`)
+      }
+    }
+    if (disabledProjectIds.size === 0) return
+
+    const modsDir = path.join(this.serverDir, 'mods')
+    const manifest = await this.readManifest()
+    const installedMods = { ...(manifest.installedMods ?? {}) }
+
+    // Files the user pinned themselves are never removed.
+    const pinned = new Set(
+      (cfg.additionalMods ?? [])
+        .map((extra) => extra.filename ?? (extra.url ? basenameFromUrl(extra.url) : undefined))
+        .filter((name): name is string => !!name),
+    )
+
+    // Ask Modrinth which project owns each jar in `mods/`. Modrinth only
+    // knows about the files it published, so a jar the user built or pulled
+    // from elsewhere (the pinned packtest jar) is never matched.
+    const jars = (await fs.readDirNames(modsDir).catch(() => [] as string[]))
+      .filter((entry) => entry.endsWith('.jar') && !pinned.has(entry))
+
+    const hashes = new Map<string, string>()
+    for (const jar of jars) {
+      try {
+        hashes.set(jar, await this.sha512OfFile(path.join(modsDir, jar)))
+      } catch {}
+    }
+
+    let owners: Map<string, ModrinthVersion> = new Map()
+    try {
+      owners = await findLatestVersionsForHashes([...hashes.values()], mcVersion)
+    } catch (err) {
+      this.logger.warn(`mod pruning lookup failed: ${err}`)
+      return
+    }
+
+    const removed: string[] = []
+    for (const [jar, sha512] of hashes) {
+      const owner = owners.get(sha512)
+      if (!owner || !disabledProjectIds.has(owner.project_id)) continue
+      await fs.remove(path.join(modsDir, jar)).catch(() => {})
+      delete installedMods[jar]
+      removed.push(jar)
+    }
+
+    // Manifest entries of a disabled project whose file is already gone —
+    // the update check would otherwise fetch a fresh copy of it.
+    for (const [filename, info] of Object.entries(installedMods)) {
+      if (info.source !== 'modrinth' || !info.projectId) continue
+      if (!disabledProjectIds.has(info.projectId)) continue
+      if (pinned.has(filename)) continue
+      await fs.remove(path.join(modsDir, filename)).catch(() => {})
+      delete installedMods[filename]
+      removed.push(filename)
+    }
+
+    if (removed.length === 0) return
+
+    manifest.installedMods = installedMods
+    await this.writeManifest(manifest)
+    this.logger.info(
+      `[integrated] removed ${removed.join(', ')} from mods/ — the host config disables ${
+        disabled.map((key) => `'${key}'`).join(', ')
+      }`,
+    )
   }
 
   private async ensureModsTracked(mcVersion: string): Promise<void> {
@@ -683,6 +779,7 @@ export class IntegratedHost extends HostProvider {
     await this.writeManifest(manifest)
   }
 
+  // TODO: Figure out why this will (sometimes?) download a new version of a default mod when its in the disable config
   private async checkModUpdates(mcVersion: string): Promise<void> {
     const manifest = await this.readManifest()
     const hasMods =
@@ -1015,36 +1112,16 @@ export class IntegratedHost extends HostProvider {
       }
       trackModrinth(version)
     }
-
-    const optionalDefaults: Array<keyof IntegratedHostModsConfig> = [
-      'packtest',
-      'commandcrafter',
-      'worldgenDevtools',
-      'quickPack',
-      'lithium',
-      'krypton',
-      'ferriteCore',
-      'lazyDfu',
-      'scalablelux',
-    ]
-    const slugFor: Record<string, string> = {
-      packtest: 'packtest',
-      commandcrafter: 'commandcrafter',
-      worldgenDevtools: 'worldgen-devtools',
-      quickPack: 'quick-pack',
-      lithium: 'lithium',
-      krypton: 'krypton',
-      ferriteCore: 'ferrite-core',
-      lazyDfu: 'lazy-dfu',
-      scalablelux: 'scalablelux',
-    }
     let commandcrafterInstalled = false
     const unavailable: string[] = []
-    for (const key of optionalDefaults) {
-      const flag = cfg[key]
-      if (typeof flag !== 'boolean' && flag !== undefined) continue
-      if (!enabled(flag)) continue
-      const slug = slugFor[key as string]
+    for (const slug of OPTIONAL_DEFAULT_MODS) {
+      const flag = cfg[slug]
+      if (flag !== undefined && typeof flag !== 'boolean') {
+        continue
+      }
+      if (!enabled(flag)) {
+        continue
+      }
       const version = await findModVersion(slug, mcVersion).catch(() => null)
       if (!version) {
         unavailable.push(slug)
@@ -1058,7 +1135,7 @@ export class IntegratedHost extends HostProvider {
         })
       }
       trackModrinth(version)
-      if (key === 'commandcrafter') commandcrafterInstalled = true
+      if (slug === 'commandcrafter') commandcrafterInstalled = true
     }
     if (unavailable.length > 0) {
       this.logger.error(`[integrated] mods with no version for MC ${mcVersion}: ${unavailable.join(', ')}`)

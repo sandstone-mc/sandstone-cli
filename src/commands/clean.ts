@@ -5,6 +5,7 @@ import chalk from 'chalk'
 import { Logger } from '../utils/logger.js'
 import { getClientPath, type SandstoneCache } from './build/export.js'
 import * as fs from '../utils/fs.js'
+import { assertNoWatcherConnected } from './connect/watcher-guard.js'
 import type * as sandstone from 'sandstone'
 
 // `clean` doesn't import sandstone's pack class instances (it never runs a
@@ -33,6 +34,13 @@ export async function cleanCommand(opts: CleanOptions) {
   const sink = Logger.setupConsoleSink()
   const log = (...args: unknown[]) => sink.log(...args)
   const folder = opts.path
+
+  try {
+    await assertNoWatcherConnected(folder, 'sand clean')
+  } catch (err) {
+    log(chalk.red('Error:'), err instanceof Error ? err.message : String(err))
+    process.exit(1)
+  }
 
   // Load the user's sandstone config to discover packName + saveOptions.
   const sandstoneConfig = await loadSandstoneConfig(folder)

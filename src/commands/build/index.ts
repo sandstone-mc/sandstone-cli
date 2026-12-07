@@ -39,6 +39,7 @@ import {
 import type * as sandstone from 'sandstone'
 import type { PackType } from 'sandstone/pack'
 import { loadSandstoneConfig } from '../../utils/sandstoneConfig.js'
+import { assertNoWatcherConnected } from '../connect/watcher-guard.js'
 
 type SandstoneContext = ReturnType<typeof sandstone['getSandstoneContext']>
 
@@ -100,6 +101,7 @@ let cache: SandstoneCache = { files: {} }
 
 function loadCache(local: sandstone.BeforeSaveLocal): Promise<SandstoneCache> {
   if (Object.keys(cache.files).length > 0) {
+    console.log(`[cache-debug] loadCache: IN-MEMORY cache, ${Object.keys(cache.files).length} files`)
     return Promise.resolve(cache)
   }
 
@@ -108,13 +110,16 @@ function loadCache(local: sandstone.BeforeSaveLocal): Promise<SandstoneCache> {
       const parsed = JSON.parse(fileRead)
       cache = parsed.files ? parsed : { files: parsed }
     }
-  }).catch(() => {
+    console.log(`[cache-debug] loadCache: DISK cache, ${Object.keys(cache.files).length} files`)
+  }).catch((e) => {
     cache = { files: {} }
+    console.log(`[cache-debug] loadCache: DISK read FAILED (${e?.message ?? e}), empty cache`)
   }).then(() => cache)
 }
 
 function saveCache(local: sandstone.AfterAllLocal) {
   cache = local.newCache
+  console.log(`[cache-debug] saveCache: writing ${Object.keys(cache.files).length} files`)
   return local.fs.ensureDir(path.dirname(local.cacheFile)).then(() => local.fs.writeJSON(local.cacheFile, cache, { pretty: false }))
 }
 
@@ -570,10 +575,19 @@ async function _buildProject(
   if (cliOptions.dry !== true) {
     const deletedDirs = new Set<string>()
 
-    for (const file of Object.keys(local.oldCache.files)) {
+    const oldKeys = Object.keys(local.oldCache.files)
+    const staleKeys = oldKeys.filter((file) => !(file in local.newCache.files))
+    console.log(`[cache-debug] cleanup: old=${oldKeys.length} new=${Object.keys(local.newCache.files).length} stale=${staleKeys.length}`)
+    console.log(`[cache-debug] cleanup: stale=${JSON.stringify(staleKeys)}`)
+    console.log(`[cache-debug] cleanup: newDirs=${JSON.stringify([...local.newDirs])}`)
+
+    for (const file of oldKeys) {
       if (!(file in local.newCache.files)) {
         const fileDir = path.dirname(file)
-        if (deletedDirs.has(fileDir)) continue
+        if (deletedDirs.has(fileDir)) {
+          console.log(`[cache-debug]   ${file}: SKIP (dir ${fileDir} already deleted)`)
+          continue
+        }
         let skipFile = false
         for (const deletedDir of deletedDirs) {
           if (fileDir.startsWith(deletedDir + path.sep)) {
@@ -581,27 +595,38 @@ async function _buildProject(
             break
           }
         }
-        if (skipFile) continue
+        if (skipFile) {
+          console.log(`[cache-debug]   ${file}: SKIP (under already-deleted dir)`)
+          continue
+        }
 
+        const target = path.join(local.outputFolder, file)
+        const existedBefore = await local.fs.pathExists(target)
         try {
-          await local.fs.remove(path.join(local.outputFolder, file))
+          await local.fs.remove(target)
         } catch (e: any) {
           if (e.code !== 'ENOENT') throw e
           log(chalk`{yellow Warning}{gray :} Cached file not found during cleanup: ${file}`)
         }
+        console.log(`[cache-debug]   ${file}: removed file (existed=${existedBefore}, stillThere=${await local.fs.pathExists(target)})`)
 
         let dir: string | undefined = undefined
         for (const segment of split(new RegExp(RegExp.escape(path.sep)), fileDir)) {
           dir = dir === undefined ? segment : path.join(dir, segment)
 
           if (!local.newDirs.has(dir)) {
-            await local.fs.remove(path.join(local.outputFolder, dir), { recursive: true, force: true })
+            const dirTarget = path.join(local.outputFolder, dir)
+            await local.fs.remove(dirTarget, { recursive: true, force: true })
             deletedDirs.add(dir)
+            console.log(`[cache-debug]   ${file}: removed dir ${dir} (stillThere=${await local.fs.pathExists(dirTarget)})`)
             break
+          } else {
+            console.log(`[cache-debug]   ${file}: kept dir ${dir} (in newDirs)`)
           }
         }
       }
     }
+    console.log(`[cache-debug] cleanup: deletedDirs=${JSON.stringify([...deletedDirs])}`)
 
     await local.cleanupOldArchives(local)
     await local.cleanupOldSymlinks(local)
@@ -682,6 +707,13 @@ export async function buildCommand(opts: BuildOptions) {
   activeSink = logger.sinks.console
   Logger.setupConsoleSink()
   printSplash()
+
+  try {
+    await assertNoWatcherConnected(folder, 'sand build')
+  } catch (err) {
+    log(chalk`{bgRed {white BuildError}{gray :}} ${err instanceof Error ? err.message : String(err)}`)
+    process.exit(1)
+  }
 
   let closeDebugLog: (() => Promise<void>) | undefined
   if (opts.debug) {

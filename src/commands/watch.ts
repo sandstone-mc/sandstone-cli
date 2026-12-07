@@ -560,14 +560,6 @@ export async function watchCommand(opts: WatchOptions) {
 
     for (const e of events) {
       const eventPath = normalizePath(e.path)
-
-      // TODO: Changes under `resources/` never reach this function, even though the
-      // filter below accepts them: editing a data file (e.g. a JSON under
-      // `resources/datapack/`) leaves the manual build trigger reporting
-      // "No pending changes, skipped", so the edit is only picked up once some
-      // unrelated `src/` change triggers a build. The parcel subscription doesn't
-      // seem to deliver `resources/` events — check whether the ignore patterns
-      // swallow them, or whether the subscription needs to watch them explicitly.
       const inSrc = eventPath.includes('src/')
       const inResources = eventPath.includes('resources/')
       const endsJs = eventPath.endsWith('.js')

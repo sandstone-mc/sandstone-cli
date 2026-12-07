@@ -25,8 +25,8 @@ export async function call(
     throw new McpError(ErrorCode.InternalError, `Failed to query watcher status: ${err instanceof Error ? err.message : String(err)}`)
   }
 
-  // Branch 3: no watcher has connected.
-  if (watcherStatus === null) {
+  // Branch 3: no watcher is connected.
+  if (watcherStatus === null || !watcherStatus.connected) {
     return {
       isError: true,
       content: [{

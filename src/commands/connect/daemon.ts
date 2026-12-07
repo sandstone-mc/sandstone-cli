@@ -111,6 +111,7 @@ export class Daemon {
   private rebuildState: rpc.RebuildState | undefined
   private testState: rpc.TestState | undefined
   private watcherStatus: rpc.WatcherStatus | null = null
+  private watcherWs: SessionWebSocket | null = null
   private fullConfig: SandstoneConfig | undefined
 
   // ---- Lifecycle flags ----
@@ -637,9 +638,10 @@ export class Daemon {
     return { state: this.testState ?? null }
   }
 
-  async publishWatcherStatus(params: rpc.PublishWatcherStatusParams): Promise<void> {
+  async publishWatcherStatus(params: rpc.PublishWatcherStatusParams, session?: SessionContext): Promise<void> {
+    const inProcess = session === undefined
     this.watcherStatus = {
-      connected: params.connected,
+      connected: inProcess ? true : params.connected,
       mode: params.mode,
       manual: params.manual,
       testingMode: params.testingMode,
@@ -647,6 +649,7 @@ export class Daemon {
       pid: params.pid,
       at: params.at ?? new Date().toISOString(),
     }
+    this.watcherWs = !inProcess && params.connected ? (this.findSessionWs(session) ?? null) : null
     this.notifyResourceUpdated('sandstone://watcher-status')
   }
 
@@ -951,6 +954,13 @@ export class Daemon {
       },
       message: (ws, raw) => this.handleWsMessage(ws, raw, handle, opts.onShutdown),
       close: async (ws) => {
+        if (this.watcherWs === ws) {
+          this.watcherWs = null
+          if (this.watcherStatus) {
+            this.watcherStatus = { ...this.watcherStatus, connected: false }
+            this.notifyResourceUpdated('sandstone://watcher-status')
+          }
+        }
         const session = this.sessions.get(ws)
         if (!session) return
         this.sessions.delete(ws)

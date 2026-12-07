@@ -1,12 +1,31 @@
 import chalk from 'chalk-template'
-import { formatDebugTraceValues } from './debug.js'
+import { formatSnbt } from 'sandstone/test'
 import { formatDiagnostic, formatMs, formatTestResult } from './format.js'
 import type {
   ErrorTrace,
   TestEvent,
   TestEventSink,
+  TestLogExtra,
 } from './types.js'
 import { add } from 'src/utils/index.js'
+
+/** Renders a log entry's extras: `ext:` followed by one `- name: value` each. */
+export function formatLogExtras(extras: TestLogExtra[], keyword: string): string {
+  const pad = ' '.repeat(Math.max(0, keyword.length - 'ext'.length))
+  const bulletPad = pad + ' '
+  const lines = [chalk`${pad}ext{gray :}`]
+
+  for (const extra of extras) {
+    const prefix = chalk`${bulletPad}{gray - }${extra.name}{gray :}`
+    if (extra.type === 'data') {
+      lines.push(chalk`${prefix} ${formatSnbt(extra.value)}{gray ,}`)
+    } else {
+      lines.push(chalk`${prefix} {greenBright ${extra.value}}{gray ,}`)
+    }
+  }
+  lines.push('')
+  return lines.join('\n')
+}
 
 export function emitStatus(
   message: string,
@@ -47,7 +66,7 @@ export function renderTestEvent(event: TestEvent): string[] {
         {
           keyword: level,
           keywordColor: level === 'warning' ? 'yellow' : level === 'info' ? 'white' : 'red',
-          ...add({ extra: event.debug_trace?.variables?.length ? formatDebugTraceValues(event.debug_trace.variables, level) : undefined }),
+          ...add({ extra: event.extras?.length ? formatLogExtras(event.extras, level) : undefined }),
         },
       )
       return [out]

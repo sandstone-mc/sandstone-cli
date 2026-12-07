@@ -14,11 +14,12 @@ export type TestEvent = (
     event: 'test_log',
     message: string,
     level: string,
+    /** The test the log line came from, e.g. `integrated_tests:foo`. */
+    test?: string,
     trace?: string | number,
     server_trace?: ErrorTrace,
     build_trace?: ErrorTrace,
-    debug?: true,
-    debug_trace?: DebugTraceContent,
+    extras?: TestLogExtra[],
   } | {
     event: 'test_result',
     name: string,
@@ -52,9 +53,12 @@ export type TestEvent = (
 
 export type TestLogPayload = Omit<Extract<TestEvent, { event: 'test_log' }>, 'event'>
 
-export interface DebugTraceContent {
-  trace: string,
-  variables?: DebugVariable[],
+/** One `Test.log` extra, with the value the `log` command resolved for it. */
+export interface TestLogExtra {
+  name: string
+  type: 'score' | 'data'
+  /** A score's integer, or SNBT for a data point. */
+  value: string
 }
 
 export type TestEventSink = (event: TestEvent) => void
@@ -105,41 +109,7 @@ export interface CollectionState {
   collecting: boolean
   failed: Set<string>
   seen: Set<string>
-  pendingLogs: Map<`${number}`, PendingLog>
-  pendingDebugs: Map<`${number}`, PendingDebug>
 }
-
-export interface PendingLog {
-  payload: TestLogPayload
-}
-
-export interface PendingDebug {
-  content: DebugTraceContent
-  filePath: string
-}
-
-export interface DebugWatcher {
-  ingest: (debug: PendingDebug) => void
-  close: () => Promise<void>
-}
-
-export type DebugVariable = (
-  | {
-      type: 'data',
-      name: string,
-      source: string,
-      target: string,
-      snbt: string,
-      return_value: number,
-    }
-  | {
-      type: 'score',
-      name: string,
-      source: string,
-      target: string,
-      return_value: number,
-    }
-)
 
 export interface ErrorTrace {
   blame: string

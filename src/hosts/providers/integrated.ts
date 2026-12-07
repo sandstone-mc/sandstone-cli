@@ -1151,6 +1151,12 @@ export class IntegratedHost extends HostProvider {
         trackModrinth(kotlin)
       }
     }
+    // TODO: Jars installed from `additionalMods` (tracked as `source: 'url'`)
+    // are never cleaned up: once the override is removed from the host config,
+    // the file it downloaded stays in `mods/` forever and Fabric keeps loading
+    // it alongside the Modrinth-resolved copy. Reconciling needs to delete
+    // manifest entries whose `source: 'url'` file is no longer named by
+    // `additionalMods`.
     for (const extra of cfg.additionalMods ?? []) {
       if (extra.modrinthId) {
         const v = await findModVersion(extra.modrinthId, mcVersion)

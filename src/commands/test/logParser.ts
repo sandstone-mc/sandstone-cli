@@ -1,3 +1,5 @@
+import { LOG_VALUE_SEPARATOR } from 'sandstone/test'
+
 /**
  * Parses lines from a Minecraft server log reporting a single test/function failure.
  *
@@ -42,7 +44,7 @@ export type ParsedFailureLog = {
  *
  * Lines look like:
  *
- *   [Server thread/INFO]: default:not_funny passed at 6, 0, 3 on tick 0!
+ *   [Server thread/INFO]: default:not_funny passed on tick 0!
  *
  * The trailing `!` is required and emitted by PackTest when a test
  * successfully completes. Without it the line is malformed and rejected.
@@ -50,12 +52,6 @@ export type ParsedFailureLog = {
 export type ParsedPassLog = {
   /** Source, e.g. `default:not_funny`. */
   source: string,
-  /** Pass x-coordinate. */
-  x: number,
-  /** Pass y-coordinate. */
-  y: number,
-  /** Pass z-coordinate. */
-  z: number,
   /** Tick the test passed on. */
   tick: number,
 }
@@ -257,8 +253,71 @@ export const parseFailureLog = (line: string): ParsedFailureLog | null => {
   }
 }
 
-const PASSED_AT = ' passed at '
-const ON_TICK_BANG_SUFFIX = ' on tick '
+/**
+ * Parses lines from a Minecraft server log reporting a PackTest `log`
+ * command.
+ *
+ * Lines look like:
+ *
+ *   [Server thread/INFO]: integrated_tests:funny logged: {"message": "hi", ...}\0<v1>\0<v2>
+ *
+ * PackTest flattens the command's text component, so the payload is the
+ * plain concatenation of whatever Sandstone put in the component. The
+ * extras' values follow the JSON payload behind a NUL, in `extras` order —
+ * they are resolved by the game, so they can't be part of the JSON.
+ */
+export type ParsedTestLog = {
+  /** The test the log came from, e.g. `integrated_tests:funny`. */
+  source: string,
+  /** The flattened payload — `message` is required, everything else is opaque. */
+  payload: {
+    message: string,
+    level?: string,
+    extras?: Array<{ name: string, type: 'score' | 'data' }>,
+    trace?: string | number,
+  },
+  /** The extras' resolved values, in `payload.extras` order. */
+  values: string[],
+}
+
+const LOGGED = ' logged: '
+
+export const parseTestLogLine = (line: string): ParsedTestLog | null => {
+  const headerEnd = line.indexOf(LEVEL_END)
+  if (headerEnd < 0) return null
+  const slashIdx = line.lastIndexOf('/', headerEnd)
+  if (slashIdx < 0) return null
+  const level = line.substring(slashIdx + 1, headerEnd)
+  if (!isAllUpperAlpha(level)) return null
+
+  let cursor = headerEnd + LEVEL_END.length
+  while (cursor < line.length) {
+    const c = line.charCodeAt(cursor)
+    if (c !== 32 /* space */ && c !== 9 /* tab */) break
+    cursor++
+  }
+
+  const loggedIdx = line.indexOf(LOGGED, cursor)
+  if (loggedIdx < 0) return null
+  const source = line.substring(cursor, loggedIdx)
+  if (source.length === 0) return null
+
+  const rest = line.substring(loggedIdx + LOGGED.length)
+  if (!rest.startsWith('{')) return null
+  const separatorIdx = rest.indexOf(LOG_VALUE_SEPARATOR)
+  const payloadText = separatorIdx < 0 ? rest : rest.substring(0, separatorIdx)
+  const values = separatorIdx < 0 ? [] : rest.substring(separatorIdx + 1).split(LOG_VALUE_SEPARATOR)
+  try {
+    const payload = JSON.parse(payloadText) as ParsedTestLog['payload']
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null
+    if (typeof payload.message !== 'string') return null
+    return { source, payload, values }
+  } catch {
+    return null
+  }
+}
+
+const PASSED_ON_TICK = ' passed on tick '
 const TICK_BANG = '!'
 
 export const parsePassLog = (line: string): ParsedPassLog | null => {
@@ -278,36 +337,14 @@ export const parsePassLog = (line: string): ParsedPassLog | null => {
     cursor++
   }
 
-  const passedAtIdx = line.indexOf(PASSED_AT, cursor)
-  if (passedAtIdx < 0) return null
-  let source = line.substring(cursor, passedAtIdx)
+  const passedIdx = line.indexOf(PASSED_ON_TICK, cursor)
+  if (passedIdx < 0) return null
+  const source = line.substring(cursor, passedIdx)
   if (source.length === 0) return null
-  // PackTest 2.7.0+ embeds the description in pass log lines, between
-  // parentheses after the source name, e.g.
-  //   `integration_tests:math_trivial_pass (Smoke test...) passed at 8, ...`
-  // Strip the parenthesized description so `source` is just the test name.
-  const descIdx = source.indexOf(' (')
-  if (descIdx >= 0 && source.endsWith(')')) {
-    source = source.substring(0, descIdx)
-    if (source.length === 0) return null
-  }
-  cursor = passedAtIdx + PASSED_AT.length
+  cursor = passedIdx + PASSED_ON_TICK.length
 
-  const x = readCoord(line, cursor)
-  if (!x) return null
-  const sepX1 = line.indexOf(', ', x.end)
-  if (sepX1 < 0) return null
-  const y = readCoord(line, sepX1 + 2)
-  if (!y) return null
-  const sepX2 = line.indexOf(', ', y.end)
-  if (sepX2 < 0) return null
-  const z = readCoord(line, sepX2 + 2)
-  if (!z) return null
-
-  // `<coords> on tick <int>!` — both `on tick ` and trailing `!` are
-  // required; without them PackTest hasn't actually reported a result.
-  if (!line.startsWith(ON_TICK_BANG_SUFFIX, z.end)) return null
-  cursor = z.end + ON_TICK_BANG_SUFFIX.length
+  // `<int>!` — the trailing `!` is required; without it PackTest hasn't
+  // actually reported a result.
   const tick = readInt(line, cursor)
   if (!tick) return null
   if (tick.end + TICK_BANG.length !== line.length) return null
@@ -315,9 +352,6 @@ export const parsePassLog = (line: string): ParsedPassLog | null => {
 
   return {
     source,
-    x: x.value,
-    y: y.value,
-    z: z.value,
     tick: tick.value,
   }
 }

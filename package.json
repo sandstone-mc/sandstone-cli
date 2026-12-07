@@ -1,6 +1,6 @@
 {
   "name": "sandstone-cli",
-  "version": "2.7.0-alpha.1",
+  "version": "2.7.0-alpha.2",
   "description": "The CLI for Sandstone - the minecraft pack creation library.",
   "type": "module",
   "exports": {

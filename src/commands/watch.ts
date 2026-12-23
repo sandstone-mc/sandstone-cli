@@ -455,7 +455,7 @@ export async function watchCommand(opts: WatchOptions) {
       api?.setChangedFiles(changes)
       daemonLog(`Building... ${changes.map(c => './' + relative(opts.path, c.path).replace(/\\/g, '/')).join(', ')}`)
 
-      const packageJSON = JSON.parse(await fs.readText(join(folder, 'package.json')))
+      const packageJSON = Bun.JSON5.parse(await fs.readText(join(folder, 'package.json'))) as Record<string, any>
 
       const libChanges = changes.filter((change) => !change.path.includes('test/'))
 

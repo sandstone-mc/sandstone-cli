@@ -53,7 +53,7 @@ const ARCHIVE_RETRY_MS = 10_000
 
 const RELOAD_TIMEOUT_MS = 120_000
 
-const ARCHIVE_PATTERN = /Compressed to (debug\/profiling\/[^\s]+\.zip)/
+const ARCHIVE_PATTERN = /Compressed to (debug\/profiling\/.+?\.zip)/
 
 const PROFILING_ENTRY = 'server/profiling.txt'
 

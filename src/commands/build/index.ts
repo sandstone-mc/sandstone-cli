@@ -248,7 +248,7 @@ async function _buildProject(
     (projectPath) => syncLinkedLibraries(projectPath, activeSink)
 
   const packageJsonPath = path.join(folder, 'package.json')
-  const packageJson = JSON.parse(await fs.readText(packageJsonPath))
+  const packageJson = Bun.JSON5.parse(await fs.readText(packageJsonPath)) as Record<string, any>
 
   const entrypoint = (() => {
     if (packageJson.module === undefined) {
@@ -726,7 +726,7 @@ export async function buildCommand(opts: BuildOptions) {
 
     const resolvedStackTrace = await resolveStackTrace(stackTrace)
     const formattedError = resolvedStackTrace ? `${errorMessage}\n${resolvedStackTrace}` : errorMessage
-    log(chalk`{bgRed {white BuildError}{gray :}`, formattedError)
+    log(chalk`{bgRed {white BuildError}{gray :}}`, formattedError)
     errored = true
   }
   try {

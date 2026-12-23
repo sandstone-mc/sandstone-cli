@@ -588,7 +588,7 @@ export class IntegratedHost extends HostProvider {
 
   async executeRawCommand(command: string): Promise<string> {
     this.requireConnected('integrated')
-    if (!this.rcon || !this.rcon.isConnected()) {
+    if (!this.rcon) {
       throw new Error('Server is not running (rcon not connected)')
     }
     return await this.rcon.execute(command)
@@ -602,18 +602,21 @@ export class IntegratedHost extends HostProvider {
       host: '127.0.0.1',
       port: rconCfg.port,
       password: rconCfg.password,
+      logger: this.logger,
     })
     try {
+      this.logger.debug(`[integrated] connecting RCON on 127.0.0.1:${rconCfg.port}`)
       await rcon.authenticate()
       this.rcon = rcon
       this.capabilities.add(Capability.ExecuteRawCommand)
       this.capabilities.add(Capability.ExecuteRawCommandHasResponse)
       rcon.installLivenessHandlers({
-        onClose: () => {
-          for (const h of this.disconnectHandlers) h('RCON connection closed')
+        onReconnect: (attempt) => {
+          this.logger.info(`[integrated] RCON reconnected after ${attempt} attempt(s)`)
         },
-        onError: (err) => {
-          for (const h of this.disconnectHandlers) h(`RCON socket error: ${err.message}`)
+        onClose: (reason) => {
+          this.logger.error(`[integrated] ${reason} - treating host as lost`)
+          for (const h of this.disconnectHandlers) h(reason)
         },
       })
     } catch (err) {

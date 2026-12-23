@@ -72,7 +72,7 @@ export class SshHost extends HostProvider {
       this.config.rcon,
       this.config.host,
       'ssh',
-      (msg) => this.logger.error(msg),
+      this.logger,
       { setRcon: (r) => { this.rcon = r }, addCapability: (c) => this.capabilities.add(c) },
     )
   }

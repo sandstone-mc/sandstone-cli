@@ -365,14 +365,14 @@ async function createCommandInner(
   // chosen package name or the workspace link will break.
   if (projectType === 'library' && libraryPackageName) {
     const rootPkgPath = path.join(projectPath, 'package.json')
-    const rootPkg = JSON.parse(await fs.readText(rootPkgPath))
+    const rootPkg = Bun.JSON5.parse(await fs.readText(rootPkgPath)) as Record<string, any>
     const oldRootName = rootPkg.name
     rootPkg.name = libraryPackageName
     await fs.writeText(rootPkgPath, JSON.stringify(rootPkg, null, 2) + '\n')
 
     const testPkgPath = path.join(projectPath, 'test', 'package.json')
     if (await fs.pathExists(testPkgPath)) {
-      const testPkg = JSON.parse(await fs.readText(testPkgPath))
+      const testPkg = Bun.JSON5.parse(await fs.readText(testPkgPath)) as Record<string, any>
       testPkg.name = `${libraryPackageName}-test`
       // The test workspace links to the root via the package name; update
       // the dep spec so the link resolves to our renamed library.

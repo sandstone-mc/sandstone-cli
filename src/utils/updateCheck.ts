@@ -91,7 +91,7 @@ async function readInstalledSandstoneVersion(projectDir: string): Promise<string
   const pkgPath = path.join(projectDir, 'node_modules', 'sandstone', 'package.json')
   try {
     const raw = await fs.readText(pkgPath)
-    const pkg = JSON.parse(raw) as { version?: string }
+    const pkg = Bun.JSON5.parse(raw) as { version?: string }
     return pkg.version ?? null
   } catch {
     return null
@@ -140,7 +140,7 @@ function localAddCommand(pm: LocalPM, spec: string, dev = false): string {
 async function isDevDependency(projectDir: string, packageName: string): Promise<boolean> {
   try {
     const raw = await fs.readText(path.join(projectDir, 'package.json'))
-    const pkg = JSON.parse(raw) as {
+    const pkg = Bun.JSON5.parse(raw) as {
       dependencies?: Record<string, string>
       devDependencies?: Record<string, string>
     }
@@ -369,7 +369,7 @@ async function detectCLIRuntime(projectDir: string): Promise<CLIRuntimeContext> 
 async function readCLIVersionFromDir(dir: string): Promise<string | null> {
   try {
     const raw = await fs.readText(path.join(dir, 'package.json'))
-    const pkg = JSON.parse(raw) as { version?: string }
+    const pkg = Bun.JSON5.parse(raw) as { version?: string }
     return pkg.version ?? null
   } catch {
     return null
@@ -473,7 +473,7 @@ export async function getMCVersionHeader(projectDir: string): Promise<string | n
     const raw = await fs.readText(
       path.join(projectDir, 'node_modules', 'sandstone', 'package.json')
     )
-    installed = (JSON.parse(raw) as { version: string }).version
+    installed = (Bun.JSON5.parse(raw) as { version: string }).version
   } catch {
     return null
   }

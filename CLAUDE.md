@@ -180,6 +180,14 @@ Paths are platform-aware (Windows, macOS, Linux including Flatpak).
 - `@sandstone-mc/hot-hook` - HMR for watch mode
 - `@parcel/watcher` - File system watching
 
+## Reading `package.json`
+
+Always parse `package.json` with `Bun.JSON5.parse`, never `JSON.parse`. Bun
+itself accepts trailing commas in a project's `package.json`, so a strict
+parse makes `sand build` fail on a manifest the package manager considers
+valid. `Bun.JSON5.parse` returns `unknown`, so cast the result at the call
+site.
+
 ## Create Command Flow
 
 1. Ask if library or pack

@@ -208,6 +208,9 @@ export class Daemon {
   async startServer(): Promise<void> {
     if (!this.host.startServer) throw unsupportedCap(Capability.StartServer)
     await this.host.startServer()
+    // A completed start means we're no longer inside an intentional stop
+    // cycle, so an unexpected host disconnect should be treated as real again.
+    this.expectedShutdown = false
   }
 
   async stopServer(): Promise<void> {
@@ -859,11 +862,12 @@ export class Daemon {
     await this.startClientLogTailFromConfig()
   }
 
-  bindHostDisconnect(onHostLost: () => void): void {
+  bindHostDisconnect(onHostLost: (reason: string) => void): void {
     if (!this.host.onDisconnected) return
-    this.host.onDisconnected(() => {
+    this.host.onDisconnected((reason) => {
       if (this.expectedShutdown) return
-      onHostLost()
+      this.logger.warn(`[connect] host disconnected: ${reason}`)
+      onHostLost(reason)
     })
   }
 

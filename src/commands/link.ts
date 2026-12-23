@@ -67,7 +67,7 @@ async function isInstalled(projectPath: string, name: string): Promise<boolean> 
 async function readDepVersion(projectPath: string, name: string): Promise<string | undefined> {
   const pkgPath = path.join(projectPath, 'package.json')
   if (!(await fs.pathExists(pkgPath))) return undefined
-  const pkg = JSON.parse(await fs.readText(pkgPath))
+  const pkg = Bun.JSON5.parse(await fs.readText(pkgPath)) as Record<string, any>
   const spec = pkg.dependencies?.[name] ?? pkg.devDependencies?.[name] ?? pkg.peerDependencies?.[name]
   if (!spec) return undefined
   if (spec.startsWith('file:') || spec.startsWith('link:') || spec.endsWith('.tgz')) return undefined
@@ -92,7 +92,7 @@ export async function packLibrary(libraryPath: string): Promise<PackResult> {
   if (!(await fs.pathExists(pkgPath))) {
     throw new Error(`No package.json in ${abs}`)
   }
-  const pkg = JSON.parse(await fs.readText(pkgPath))
+  const pkg = Bun.JSON5.parse(await fs.readText(pkgPath)) as Record<string, any>
   const pkgName = (typeof pkg.name === 'string' && pkg.name.length > 0) ? pkg.name : path.basename(abs)
   const tarballName = pkgName.startsWith('@') ? pkgName.slice(1).replace('/', '-') : pkgName
   const version = (typeof pkg.version === 'string' && pkg.version.length > 0) ? pkg.version : '0.0.0'
@@ -149,7 +149,7 @@ async function linkConsumer(projectPath: string, libraryPath: string, sink: Logg
   }
 
   const data = await readLinksFile(projectAbs)
-  const pkg = JSON.parse(await fs.readText(libPkg))
+  const pkg = Bun.JSON5.parse(await fs.readText(libPkg)) as Record<string, any>
   const packageName = (typeof pkg.name === 'string' && pkg.name.length > 0) ? pkg.name : path.basename(libAbs)
   const existing = data.links[packageName]
 

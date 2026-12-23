@@ -66,7 +66,7 @@ export class FtpHost extends HostProvider {
       this.config.rcon,
       this.config.host,
       'ftp',
-      (msg) => this.logger.error(msg),
+      this.logger,
       { setRcon: (r) => { this.rcon = r }, addCapability: (c) => this.capabilities.add(c) },
     )
   }

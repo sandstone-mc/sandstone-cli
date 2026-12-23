@@ -79,6 +79,10 @@ export async function startInProcessDaemon(opts: StartInProcessDaemonOptions): P
     bind: opts.bind,
     logger: createDaemonLogger(opts.sink),
   })
+  handle.daemon.bindHostDisconnect((reason) => {
+    handle.daemon.logger.error(`[connect] host lost (${reason}) — shutting down daemon`)
+    void handle.shutdown()
+  })
   return { host, handle, spawnedByUs }
 }
 

@@ -17,6 +17,7 @@
 import * as fs from './fs.js'
 import { run } from './shell.js'
 import { sandstoneMinorToMCString } from './index.js'
+import { CLI_VERSION } from '../version.js'
 import path from 'path'
 
 // ---------- Types ----------
@@ -302,10 +303,6 @@ export async function runUpdateCheck(projectDir: string): Promise<SandstoneUpdat
   }
 }
 
-// ---------- CLI version + cross-instance detection ----------
-
-import { CLI_VERSION } from '../version.js'
-
 interface CLIRuntimeContext {
   instance: CLIInstance
   entryPath: string | null
@@ -481,7 +478,7 @@ export async function getMCVersionHeader(projectDir: string): Promise<string | n
   if (!m) return null
   const minor = parseInt(m[2]!, 10)
   const mc = sandstoneMinorToMCString(minor)
-  return `[sand] Building for Minecraft ${mc} (sandstone ${installed})`
+  return `[sand] Building for Minecraft ${mc} (sandstone ${installed}, CLI ${CLI_VERSION})`
 }
 
 export async function runAllUpdateChecks(projectDir: string) {

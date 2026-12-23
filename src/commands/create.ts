@@ -20,7 +20,6 @@ type CreateOptions = {
   world?: string
   clientPath?: string
   serverPath?: string
-  // TODO: ssh
 }
 
 function toJson(obj: any, pretty = false): string {
@@ -266,8 +265,7 @@ async function createCommandInner(
       saveOptions.world = opts.world
     } else if (opts.serverPath) {
       saveOptions.serverPath = opts.serverPath
-    } else { // TODO: Add support for ssh
-      // User didn't specify a way to save the file. Ask them.
+    } else {
       const saveChoice = await select<'root' | 'world' | 'server-path' | 'none'>({
         message: 'Where do you want your pack(s) to be exported to (can be changed later)?',
         choices: [{
@@ -283,7 +281,7 @@ async function createCommandInner(
           value: 'server-path',
           short: 'Server path',
         }, {
-          name: 'N/A',
+          name: 'None',
           value: 'none',
           short: 'None',
         }],

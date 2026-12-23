@@ -82,8 +82,9 @@ export async function runSand(args: string[], cwd: string): Promise<{ output: st
       windowsVerbatimArguments: true,
     })
     const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
+      // Haha funny bun types
+      new Response(proc.stdout as never).text(),
+      new Response(proc.stderr as never).text(),
       proc.exited,
     ])
     return { output: stdout + stderr, exitCode }
@@ -134,7 +135,7 @@ export async function harnessCreate(name: string, isLibrary: boolean): Promise<s
     await screen.next()
   }
 
-  // save location: default = root (index 0); one `up` wraps to "N/A" (last)
+  // save location: default = root (index 0); one `up` wraps to "None" (last)
   console.log(`[harnessCreate] driving save location, screen: ${JSON.stringify(screen.getScreen())}`)
   screen.keypress('up')
   screen.keypress('enter')
